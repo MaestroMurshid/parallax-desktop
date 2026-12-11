@@ -43,7 +43,7 @@ export default function EmptyState({ hotkey, mode }: { hotkey: string; mode: Cap
       </div>
 
       <p className={styles.body}>
-        This works on things you have a position on and might change your mind about.
+        This works on things you have a position on and might change your mind about.{' '}
         {mode === 'text' ? 'Write' : 'Record'} a few, then come back in a month — the point is what your March self
         says to your November one.
       </p>
