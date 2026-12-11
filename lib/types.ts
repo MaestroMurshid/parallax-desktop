@@ -255,19 +255,26 @@ export type Residency = 'warm' | 'cold';
 export type Theme = 'system' | 'light' | 'dark';
 
 /**
- * What a model runs on. `auto` resolves against the machine; `gpu` forces
- * acceleration and leaves the backend open. The named backends are an explicit
- * override — a broken driver, a second card — and fail rather than falling
- * back, so a forced choice stays forced. Only backends the build and machine
- * actually have are offered.
- */
-/**
  * What the capture hotkey opens. `text` is the default: the hotkey brings up
  * the typed composer, wherever you are. `voice` is the opt-in that makes the
  * same press start a recording instead.
  */
 export type CaptureMode = 'text' | 'voice';
 
+/**
+ * Where the reasoning model runs (§9.4). `local` is the bundled llama-server;
+ * `api` is whatever `apiBaseUrl` points at, with the user's own key. Only
+ * reasoning moves — audio, transcription and embeddings stay on this machine.
+ */
+export type ReasoningProvider = 'local' | 'api';
+
+/**
+ * What a model runs on. `auto` resolves against the machine; `gpu` forces
+ * acceleration and leaves the backend open. The named backends are an explicit
+ * override — a broken driver, a second card — and fail rather than falling
+ * back, so a forced choice stays forced. Only backends the build and machine
+ * actually have are offered.
+ */
 export type ComputeBackend =
   | 'auto'
   | 'cpu'
@@ -320,4 +327,13 @@ export interface Settings {
   /** Same idea for speech-to-text; must be a whisper GGUF, same format as
    *  the catalogue's own whisper files. */
   customTranscriptionModelPath: string | null;
+  reasoningProvider: ReasoningProvider;
+  /**
+   * Any API URL. api.anthropic.com is spoken to as Anthropic's Messages API;
+   * everything else as OpenAI-style chat completions. Must be https, or plain
+   * http to this computer only. The key is not in Settings at all: it lives in
+   * the OS keychain, filed by host, and the window can only set or clear it.
+   */
+  apiBaseUrl: string;
+  apiModel: string;
 }

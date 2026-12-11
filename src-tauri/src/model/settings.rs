@@ -112,6 +112,31 @@ pub enum CaptureMode {
     Voice,
 }
 
+/// Where the reasoning model runs (§9.4). `Local` is the bundled llama-server
+/// and the default; `Api` is whatever `api_base_url` points at, reached with
+/// the user's own key. Only reasoning moves: audio, transcription and
+/// embeddings stay on the machine whichever this is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReasoningProvider {
+    #[default]
+    Local,
+    /// Any URL: Anthropic's Messages API when it is api.anthropic.com, the
+    /// chat-completions shape for everything else (`llm::remote::Wire`).
+    Api,
+}
+
+pub const DEFAULT_API_BASE_URL: &str = "https://api.anthropic.com/v1";
+pub const DEFAULT_API_MODEL: &str = "claude-opus-5-5";
+
+fn default_api_base_url() -> String {
+    DEFAULT_API_BASE_URL.into()
+}
+
+fn default_api_model() -> String {
+    DEFAULT_API_MODEL.into()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ComputeBackend {
@@ -179,6 +204,17 @@ pub struct Settings {
     /// transcribe.cpp loads, same as the catalogue's own whisper files.
     #[serde(default)]
     pub custom_transcription_model_path: Option<String>,
+
+    /// Defaulted on read, so every document saved before cloud providers
+    /// existed stays on the local model it was already using.
+    #[serde(default)]
+    pub reasoning_provider: ReasoningProvider,
+    /// Which API, and which model on it. Neither is secret; the key is not
+    /// here at all -- see `llm::keys`.
+    #[serde(default = "default_api_base_url")]
+    pub api_base_url: String,
+    #[serde(default = "default_api_model")]
+    pub api_model: String,
 }
 
 fn yes() -> bool {
@@ -204,8 +240,18 @@ impl Default for Settings {
             theme: Theme::System,
             custom_reasoning_model_path: None,
             custom_transcription_model_path: None,
+            reasoning_provider: ReasoningProvider::Local,
+            api_base_url: default_api_base_url(),
+            api_model: default_api_model(),
         }
     }
+}
+
+/// Whether the reasoning slot has to be emptied: a local server is only worth
+/// keeping while the local model is the one being asked, and holds a graphics
+/// card for as long as it runs.
+pub fn reasoning_provider_changed(before: &Settings, after: &Settings) -> bool {
+    before.reasoning_provider != after.reasoning_provider
 }
 
 /// Whether the next reasoning call needs a different file. Only the field

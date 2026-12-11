@@ -264,6 +264,22 @@ export class TauriBridge implements Bridge {
     return invoke('pick_model_file');
   }
 
+  apiKeySaved(baseUrl: string): Promise<boolean> {
+    return invoke('api_key_saved', { baseUrl });
+  }
+
+  setApiKey(baseUrl: string, key: string): Promise<void> {
+    return invoke('set_api_key', { baseUrl, key });
+  }
+
+  clearApiKey(baseUrl: string): Promise<void> {
+    return invoke('clear_api_key', { baseUrl });
+  }
+
+  testReasoning(): Promise<string> {
+    return invoke('test_reasoning');
+  }
+
   // -- sample corpus ------------------------------------------------------
 
   loadSampleCorpus(): Promise<SampleLoad> {

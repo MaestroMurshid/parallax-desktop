@@ -229,6 +229,17 @@ export interface Bridge {
    *  setting. `null` when the dialog is cancelled. */
   pickModelFile(): Promise<string | null>;
 
+  // -- API reasoning ------------------------------------------------------
+  /** Whether a key is saved for the API at `baseUrl` (keys are filed by
+   *  host). Never the key itself: keys go into the OS keychain and do not
+   *  come back out to the window. */
+  apiKeySaved(baseUrl: string): Promise<boolean>;
+  setApiKey(baseUrl: string, key: string): Promise<void>;
+  clearApiKey(baseUrl: string): Promise<void>;
+  /** One short call against the chosen reasoning model. Resolves to who
+   *  answered; rejects with the provider's own reason (bad key, no model). */
+  testReasoning(): Promise<string>;
+
   // -- sample corpus ------------------------------------------------------
   /** Offered from the empty state, never forced. Sample entries stay marked
    *  so they can never be mistaken for the user's own. */
@@ -343,6 +354,7 @@ export function __setBridge(b: Bridge): void {
 }
 
 export type ImportMode = 'merge' | 'replace';
+
 
 /** What loading the sample set in motion, so the app can say so. */
 export interface SampleLoad {
