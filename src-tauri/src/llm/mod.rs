@@ -4,10 +4,15 @@
 //! Audio and embeddings are not here on purpose. They are local
 //! unconditionally, so there is nothing for them to be abstracted over.
 
+pub mod anthropic;
 pub mod binary;
+pub mod keys;
 pub mod llama_server;
+pub mod openai;
+pub mod remote;
 
-use crate::error::Result;
+use crate::error::{Error, Result};
+use crate::model::{ReasoningProvider, Settings};
 use serde_json::Value;
 
 /// Starts a child without giving it a console window.
@@ -72,6 +77,56 @@ pub trait LlmProvider: Send + Sync {
 
     /// Whether a call would land now, so a caller can degrade rather than wait.
     fn ready(&self) -> bool;
+
+    /// Whether what is asked leaves this machine. A note marked local-only is
+    /// never put to a provider that says yes here (§9.4).
+    fn remote(&self) -> bool {
+        false
+    }
+}
+
+/// Everything an API call needs, or why it cannot be made yet. `Ok(None)`
+/// when reasoning is local, which is not this function's business.
+fn api_parts(settings: &Settings) -> Result<Option<(remote::Endpoint, String, Option<String>)>> {
+    if settings.reasoning_provider == ReasoningProvider::Local {
+        return Ok(None);
+    }
+    let endpoint = remote::Endpoint::parse(&settings.api_base_url)?;
+    let model = settings.api_model.trim();
+    if model.is_empty() {
+        return Err(Error::Other("no model is named for the API yet".into()));
+    }
+    let key = keys::get(&endpoint);
+    // A server on this computer usually takes no key; anything else does.
+    if key.is_none() && !endpoint.on_this_machine() {
+        return Err(Error::Other(format!(
+            "no API key is saved for {} yet",
+            endpoint.host()
+        )));
+    }
+    Ok(Some((endpoint, model.to_string(), key)))
+}
+
+/// Whether the chosen API has everything it needs to be asked. Always false
+/// for local reasoning; reads the keychain, so not for hot paths.
+pub fn cloud_configured(settings: &Settings) -> bool {
+    matches!(api_parts(settings), Ok(Some(_)))
+}
+
+/// The API provider `settings` chooses. `Ok(None)` when reasoning is local,
+/// and an error saying what is missing when an API is chosen but cannot be
+/// asked yet. How it is spoken to follows from the URL (`remote::Wire`).
+pub fn cloud(settings: &Settings) -> Result<Option<Box<dyn LlmProvider>>> {
+    let Some((endpoint, model, key)) = api_parts(settings)? else {
+        return Ok(None);
+    };
+    Ok(Some(match endpoint.wire() {
+        remote::Wire::Anthropic => {
+            let key = key.ok_or_else(|| Error::Other("Anthropic needs an API key".into()))?;
+            Box::new(anthropic::Anthropic::new(key, model)?)
+        }
+        remote::Wire::ChatCompletions => Box::new(openai::OpenAi::new(key, model, &endpoint)?),
+    }))
 }
 
 #[cfg(test)]
@@ -118,6 +173,28 @@ pub mod fake {
         }
 
         fn ready(&self) -> bool {
+            true
+        }
+    }
+
+    /// Any provider, presented as one that is not on this machine -- for the
+    /// tests that local-only notes are never put to it.
+    pub struct Remote<P>(pub P);
+
+    impl<P: LlmProvider> LlmProvider for Remote<P> {
+        fn name(&self) -> String {
+            "remote".to_string()
+        }
+
+        fn ask(&self, ask: Ask) -> Result<String> {
+            self.0.ask(ask)
+        }
+
+        fn ready(&self) -> bool {
+            true
+        }
+
+        fn remote(&self) -> bool {
             true
         }
     }

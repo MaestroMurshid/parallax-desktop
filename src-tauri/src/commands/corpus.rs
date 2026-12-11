@@ -125,6 +125,7 @@ pub fn create_entry(
     app: tauri::AppHandle,
     state: State<AppState>,
     draft: NewEntry,
+    question_id: Option<String>,
 ) -> Result<Entry> {
     // Refused here rather than in `db::create`, which a spoken note also goes
     // through -- and a recording made before the transcription model lands is
@@ -135,7 +136,19 @@ pub fn create_entry(
     }
     let entry = {
         let conn = state.db();
-        db::create::create(&conn, draft)?
+        let mut entry = db::create::create(&conn, draft)?;
+        // A typed answer closes the question it replies to, exactly as a
+        // spoken one does in `capture::finish` -- typing is another way in,
+        // not a way around the thread.
+        if let Some(question_id) = question_id {
+            db::questions::mark_answered(&conn, &question_id)?;
+            conn.execute(
+                "UPDATE entries SET answers_question_id = ?2 WHERE id = ?1",
+                rusqlite::params![entry.id, question_id],
+            )?;
+            entry.answers_question_id = Some(question_id);
+        }
+        entry
     };
     // The same pass a spoken note gets. Typed notes were reaching the corpus
     // and stopping there -- no classification, no summary, no connections, no
@@ -430,8 +443,12 @@ fn said_when(date: &str) -> String {
 /// Async because it embeds and then waits on the reasoning model: a plain
 /// command runs on the main thread, and the window froze for the whole answer.
 #[tauri::command]
-pub async fn ask_recall(state: State<'_, AppState>, query: String) -> Result<RecallResponse> {
-    let Some(vector) = state.with_embedder(|e| e.embed(&query))? else {
+pub async fn ask_recall(app: tauri::AppHandle, query: String) -> Result<RecallResponse> {
+    super::off_runtime(app, move |state| recall(state, &query)).await
+}
+
+fn recall(state: &AppState, query: &str) -> Result<RecallResponse> {
+    let Some(vector) = state.with_embedder(|e| e.embed(query))? else {
         return Ok(RecallResponse {
             answer: String::new(),
             hits: vec![],
@@ -461,25 +478,30 @@ pub async fn ask_recall(state: State<'_, AppState>, query: String) -> Result<Rec
             entries.push(entry);
         }
     }
-    let quoted: Vec<(&str, &str)> = entries
-        .iter()
-        .map(|e| {
-            (
-                e.created_at.get(..10).unwrap_or(&e.created_at),
-                e.transcript.as_str(),
-            )
-        })
-        .collect();
-    let bundled = recall_prompt(&quoted, &query);
-
     // Released before the model call, which can take seconds.
     drop(conn);
 
     // The hits are worth returning with nothing to read them: they are the
     // notes themselves, which is what was being looked for.
     let Some(answer) = state.with_reasoning(|llm| {
-        let ask = Ask::new(RECALL_SYSTEM, &bundled);
-        llm.ask(ask)
+        // Local-only notes are still found and listed -- the search is on this
+        // machine -- but never quoted to a model that is not (§9.4).
+        let remote = llm.remote();
+        let quoted: Vec<(&str, &str)> = entries
+            .iter()
+            .filter(|e| !(remote && e.local_only))
+            .map(|e| {
+                (
+                    e.created_at.get(..10).unwrap_or(&e.created_at),
+                    e.transcript.as_str(),
+                )
+            })
+            .collect();
+        if quoted.is_empty() {
+            return Ok(String::new());
+        }
+        let bundled = recall_prompt(&quoted, query);
+        llm.ask(Ask::new(RECALL_SYSTEM, &bundled))
     })?
     else {
         return Ok(RecallResponse {

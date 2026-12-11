@@ -71,8 +71,8 @@ export class TauriBridge implements Bridge {
     return invoke('list_edges');
   }
 
-  createEntry(draft: NewEntryDraft): Promise<Entry> {
-    return invoke('create_entry', { draft });
+  createEntry(draft: NewEntryDraft, questionId: string | null = null): Promise<Entry> {
+    return invoke('create_entry', { draft, questionId });
   }
 
   moveEntry(id: string, x: number, y: number): Promise<Entry> {
@@ -262,6 +262,22 @@ export class TauriBridge implements Bridge {
 
   pickModelFile(): Promise<string | null> {
     return invoke('pick_model_file');
+  }
+
+  apiKeySaved(baseUrl: string): Promise<boolean> {
+    return invoke('api_key_saved', { baseUrl });
+  }
+
+  setApiKey(baseUrl: string, key: string): Promise<void> {
+    return invoke('set_api_key', { baseUrl, key });
+  }
+
+  clearApiKey(baseUrl: string): Promise<void> {
+    return invoke('clear_api_key', { baseUrl });
+  }
+
+  testReasoning(): Promise<string> {
+    return invoke('test_reasoning');
   }
 
   // -- sample corpus ------------------------------------------------------

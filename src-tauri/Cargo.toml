@@ -34,8 +34,25 @@ transcribe-cpp = "0.2.3"
 sysinfo = "0.36.1"
 reqwest = { version = "0.13.3", default-features = false, features = ["blocking", "json", "rustls"] }
 rust-stemmers = "1.2.0"
+# Already in the tree through reqwest; named directly for `url::Host`, which is
+# how an endpoint on this machine is told apart from one that is not.
+url = "2"
 tauri-plugin-dialog = "2"
 zip = { version = "4.2.0", default-features = false, features = ["deflate"] }
+
+# API keys for cloud reasoning providers live in the OS credential store, never
+# in the settings document: that is a plain JSON row in corpus.db, and the
+# corpus is exactly the thing people export, back up and hand around.
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3.6.3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6.3", features = ["apple-native"] }
+
+# zbus rather than libdbus: pure Rust, so the Linux build needs no extra system
+# package beyond what CI already installs.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+keyring = { version = "3.6.3", features = ["async-secret-service", "async-io", "crypto-rust"] }
 
 [profile.release]
 codegen-units = 1

@@ -1,7 +1,8 @@
 //! Settings, and where the corpus lives.
 
 use crate::db;
-use crate::error::Result;
+use crate::error::{Error, Result};
+use crate::llm::{keys, remote::Endpoint, Ask};
 use crate::model::Settings;
 use crate::state::AppState;
 use tauri::State;
@@ -32,10 +33,50 @@ pub fn set_settings(
     }
     // A running server would otherwise keep answering from the old file --
     // `with_reasoning` only spawns one when the slot is empty.
-    if crate::model::settings::reasoning_model_path_changed(&before, &after) {
+    if crate::model::settings::reasoning_model_path_changed(&before, &after)
+        || crate::model::settings::reasoning_provider_changed(&before, &after)
+    {
         state.stop_reasoning();
     }
     Ok(after)
+}
+
+/// Whether a key is saved for the API at `base_url`. A boolean only: a key
+/// goes into the keychain from here and never comes back out to the window.
+#[tauri::command]
+pub fn api_key_saved(base_url: String) -> Result<bool> {
+    Ok(keys::has(&Endpoint::parse(&base_url)?))
+}
+
+#[tauri::command]
+pub fn set_api_key(base_url: String, key: String) -> Result<()> {
+    keys::set(&Endpoint::parse(&base_url)?, &key)
+}
+
+#[tauri::command]
+pub fn clear_api_key(base_url: String) -> Result<()> {
+    keys::clear(&Endpoint::parse(&base_url)?)
+}
+
+/// One short call against whatever reasoning is chosen, so a wrong key or
+/// model name is found in Settings rather than as notes that never file.
+/// Async so the window does not freeze for the seconds a call can take.
+#[tauri::command]
+pub async fn test_reasoning(app: tauri::AppHandle) -> Result<String> {
+    super::off_runtime(app, |state| {
+        let reply = state.with_reasoning(|provider| {
+            let answer = provider.ask(Ask::new(
+                "You are checking a connection. Reply with the single word: ok",
+                "ping",
+            ))?;
+            Ok((provider.name(), answer))
+        })?;
+        match reply {
+            Some((name, _)) => Ok(format!("{name} answered")),
+            None => Err(Error::Other("no reasoning model is set up yet".into())),
+        }
+    })
+    .await
 }
 
 /// Where the corpus is. A tool holding your private thinking should be able to
