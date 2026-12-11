@@ -62,18 +62,21 @@ pub fn clear_api_key(base_url: String) -> Result<()> {
 /// model name is found in Settings rather than as notes that never file.
 /// Async so the window does not freeze for the seconds a call can take.
 #[tauri::command]
-pub async fn test_reasoning(state: State<'_, AppState>) -> Result<String> {
-    let reply = state.with_reasoning(|provider| {
-        let answer = provider.ask(Ask::new(
-            "You are checking a connection. Reply with the single word: ok",
-            "ping",
-        ))?;
-        Ok((provider.name(), answer))
-    })?;
-    match reply {
-        Some((name, _)) => Ok(format!("{name} answered")),
-        None => Err(Error::Other("no reasoning model is set up yet".into())),
-    }
+pub async fn test_reasoning(app: tauri::AppHandle) -> Result<String> {
+    super::off_runtime(app, |state| {
+        let reply = state.with_reasoning(|provider| {
+            let answer = provider.ask(Ask::new(
+                "You are checking a connection. Reply with the single word: ok",
+                "ping",
+            ))?;
+            Ok((provider.name(), answer))
+        })?;
+        match reply {
+            Some((name, _)) => Ok(format!("{name} answered")),
+            None => Err(Error::Other("no reasoning model is set up yet".into())),
+        }
+    })
+    .await
 }
 
 /// Where the corpus is. A tool holding your private thinking should be able to

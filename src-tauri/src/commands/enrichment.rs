@@ -37,25 +37,28 @@ pub fn list_questions(state: State<AppState>) -> Result<Vec<Question>> {
 /// with it.
 #[tauri::command]
 pub async fn ask_question(
-    state: State<'_, AppState>,
+    app: tauri::AppHandle,
     entry_id: String,
     span: Option<Span>,
 ) -> Result<Question> {
-    invoked(&state, &entry_id, None, span)
+    super::off_runtime(app, move |state| invoked(state, &entry_id, None, span)).await
 }
 
 /// The primitive `ask_question` picks from. No UI path names a probe; this is
 /// for replay and evaluation, and the gate still decides (§3.2).
 #[tauri::command]
 pub async fn run_probe(
-    state: State<'_, AppState>,
+    app: tauri::AppHandle,
     entry_id: String,
     probe_id: String,
     span: Option<Span>,
 ) -> Result<Question> {
     let probe =
         Probe::from_id(&probe_id).ok_or_else(|| Error::Other(format!("no probe {probe_id}")))?;
-    invoked(&state, &entry_id, Some(probe), span)
+    super::off_runtime(app, move |state| {
+        invoked(state, &entry_id, Some(probe), span)
+    })
+    .await
 }
 
 /// An error rather than `None` when there is no model: the automatic path may

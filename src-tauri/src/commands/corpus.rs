@@ -443,8 +443,12 @@ fn said_when(date: &str) -> String {
 /// Async because it embeds and then waits on the reasoning model: a plain
 /// command runs on the main thread, and the window froze for the whole answer.
 #[tauri::command]
-pub async fn ask_recall(state: State<'_, AppState>, query: String) -> Result<RecallResponse> {
-    let Some(vector) = state.with_embedder(|e| e.embed(&query))? else {
+pub async fn ask_recall(app: tauri::AppHandle, query: String) -> Result<RecallResponse> {
+    super::off_runtime(app, move |state| recall(state, &query)).await
+}
+
+fn recall(state: &AppState, query: &str) -> Result<RecallResponse> {
+    let Some(vector) = state.with_embedder(|e| e.embed(query))? else {
         return Ok(RecallResponse {
             answer: String::new(),
             hits: vec![],
@@ -496,7 +500,7 @@ pub async fn ask_recall(state: State<'_, AppState>, query: String) -> Result<Rec
         if quoted.is_empty() {
             return Ok(String::new());
         }
-        let bundled = recall_prompt(&quoted, &query);
+        let bundled = recall_prompt(&quoted, query);
         llm.ask(Ask::new(RECALL_SYSTEM, &bundled))
     })?
     else {
